@@ -1,0 +1,238 @@
+--- a/core.mjs
++++ b/core.mjs
+@@ -23,7 +23,7 @@
+ import crypto from "node:crypto"
+ import { spawn } from "node:child_process"
+ 
+-const VERSION = "0.3.0"
++const VERSION = "0.4.1"
+ const PROTO = 1
+ const CHUNK = 7000
+ const MAX_ITEMS = 200
+@@ -304,9 +304,63 @@
+ 
+ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+ 
++function ago(t) {
++  if (!t) return ""
++  const s = Math.max(0, (Date.now() - t) / 1000)
++  if (s < 90) return "just now"
++  if (s < 3600) return `${Math.round(s / 60)} min ago`
++  if (s < 86400) return `${Math.round(s / 3600)} h ago`
++  return `${Math.round(s / 86400)} d ago`
++}
++
+ // ───────────────────────────────────────────────── runtime session model ──
+ 
+ const rt = new Map() // sid -> runtime
++let models = [] // [{ key: "provider/model", label }]
++let modelsJSON = ""
++
++function modelKey(m) {
++  if (!m) return null
++  const id = m.id || m.modelID
++  return m.providerID && id ? `${m.providerID}/${id}` : null
++}
++function modelRef(key) {
++  if (!key || typeof key !== "string" || !key.includes("/")) return null
++  const i = key.indexOf("/")
++  return { providerID: key.slice(0, i), id: key.slice(i + 1) }
++}
++
++async function loadModels() {
++  try {
++    let list = (await api("GET", "/api/model"))?.data || []
++    // /api/model is opencode's whole catalog (hundreds of models); /api/provider
++    // only lists providers you've connected. Show those models, if there are any.
++    try {
++      const providers = ((await api("GET", "/api/provider"))?.data || []).filter((p) => !p.disabled && p.activation !== "disabled")
++      const ids = new Set(providers.map((p) => p.id))
++      const mine = list.filter((m) => ids.has(m.providerID))
++      if (mine.length) list = mine
++    } catch {}
++    models = list
++      .map((m) => ({ key: modelKey(m), label: `${m.name || m.id} (${m.providerID})`, p: m.providerID, n: m.name || m.id }))
++      .filter((m) => m.key)
++      .sort((a, b) => a.p.localeCompare(b.p) || a.n.localeCompare(b.n))
++      .slice(0, 400)
++      .map(({ key, label }) => ({ key, label }))
++    const j = JSON.stringify(models)
++    if (j !== modelsJSON) {
++      modelsJSON = j
++      log(`${models.length} model(s) available`)
++      sendModels()
++    }
++  } catch (e) {
++    log(`Listing models failed: ${e.message}`)
++  }
++}
++
++function sendModels() {
++  if (game.connected()) sendGame({ t: "models", list: models })
++}
+ const childOf = new Map() // child sid -> tracked parent sid
+ const pendingById = new Map() // id -> pending item (with rsid = session that must receive the reply)
+ 
+@@ -347,6 +401,9 @@
+ 
+ function addItem(sid, item) {
+   const r = R(sid)
++  const last = r.items[r.items.length - 1]
++  // one failure can be reported twice (failed step + session error)
++  if (item.k === "err" && last && last.k === "err" && last.text === item.text) return last
+   r.items.push(item)
+   if (r.items.length > MAX_ITEMS) r.items.splice(0, r.items.length - MAX_ITEMS)
+   pushSoon(sid)
+@@ -488,6 +545,7 @@
+     if (info?.title) s.title = info.title
+     if (info?.location?.directory) s.dir = tildify(info.location.directory)
+     if (info?.agent) s.agent = info.agent
++    if (modelKey(info?.model)) s.model = modelKey(info.model)
+   } catch (e) {
+     if (e.status === 404) {
+       r.missing = true
+@@ -586,6 +644,7 @@
+       attempt = 0
+       // Subscribe first, then catch up, so nothing slips through the gap.
+       syncAll().catch((e) => log("Sync failed:", e.message))
++      loadModels()
+       const decoder = new TextDecoder()
+       let buf = ""
+       for await (const chunk of res.body) {
+@@ -662,6 +721,8 @@
+       return mk("session.execution.started", { sessionID: d.sessionID })
+     case "session.next.agent.switched":
+       return mk("session.agent.selected", { sessionID: d.sessionID, agent: d.agent })
++    case "session.next.model.switched":
++      return mk("session.model.selected", { sessionID: d.sessionID, model: d.model })
+     case "permission.v2.asked":
+       return mk("permission.asked", d)
+     case "permission.v2.replied":
+@@ -752,6 +813,13 @@
+       if (d.agent) s.agent = d.agent
+       pushSoon()
+       break
++    case "session.model.selected":
++      if (modelKey(d.model)) {
++        s.model = modelKey(d.model)
++        saveState()
++        pushSoon()
++      }
++      break
+     case "session.execution.started":
+       // a stray "started" right after a failure must not hide the error
+       if (r.failedAt && Date.now() - r.failedAt < 3000) break
+@@ -946,7 +1014,7 @@
+   let status = s.status || "idle"
+   if (r.missing) status = "missing"
+   else if (pend > 0) status = "input"
+-  return { id: s.id, title: s.title, dir: s.dir, agent: s.agent, status, detail: s.detail || "", unread: s.unread || 0 }
++  return { id: s.id, title: s.title, dir: s.dir, agent: s.agent, model: s.model || null, status, detail: s.detail || "", unread: s.unread || 0 }
+ }
+ 
+ function stateMessage(extra = {}) {
+@@ -1047,6 +1115,8 @@
+         }),
+       )
+       if (state.active) sendGame(viewMessage(state.active))
++      sendModels()
++      if (!models.length && oc.ok) loadModels()
+     }
+   },
+   async hello(m) {
+@@ -1177,6 +1247,50 @@
+     }
+   },
+ 
++  async model(m) {
++    const s = tracked(m.sid)
++    const ref = modelRef(m.model)
++    if (!s || !ref || s.model === m.model) return
++    try {
++      await api("POST", `/api/session/${encodeURIComponent(m.sid)}/model`, { body: { model: ref } })
++      s.model = m.model
++      addConsole(m.sid, "info", `model: ${m.model}`)
++      saveState()
++      pushSoon()
++    } catch (e) {
++      toast({ kind: "error", sid: m.sid, title: "Could not switch model", body: e.message })
++      lastStateJSON = ""
++      pushSoon()
++    }
++  },
++
++  async models() {
++    await loadModels()
++    sendModels()
++  },
++
++  // Open a session that already exists in opencode (e.g. started in the TUI).
++  async attach(m) {
++    if (!m.sid) return
++    if (tracked(m.sid)) return actions.select(m)
++    try {
++      const info = (await api("GET", `/api/session/${encodeURIComponent(m.sid)}`))?.data
++      if (!info?.id) throw new Error("session not found")
++      const dir = info.location?.directory ? tildify(info.location.directory) : m.dir || ""
++      state.sessions.push({ id: info.id, title: info.title || path.basename(dir), dir, agent: info.agent || "build", model: modelKey(info.model), status: "idle", detail: "", unread: 0 })
++      state.active = info.id
++      if (dir) state.recent = [dir, ...state.recent.filter((x) => x !== dir)].slice(0, 8)
++      saveState()
++      log(`Opened existing session ${info.id} (${info.title || ""})`)
++      await syncSession(info.id)
++      lastViewJSON = ""
++      push(false)
++      sendGame(viewMessage(info.id))
++    } catch (e) {
++      toast({ kind: "error", title: "Could not open that session", body: e.message })
++    }
++  },
++
+   async close(m) {
+     const i = state.sessions.findIndex((s) => s.id === m.sid)
+     if (i < 0) return
+@@ -1207,6 +1321,7 @@
+     try {
+       const body = { location: { directory: abs } }
+       if (m.agent) body.agent = m.agent
++      if (modelRef(m.model)) body.model = modelRef(m.model)
+       const info = (await api("POST", "/api/session", { body }))?.data
+       if (!info?.id) throw new Error("opencode returned no session id")
+       const entry = {
+@@ -1214,6 +1329,7 @@
+         title: info.title || path.basename(abs),
+         dir: tildify(abs),
+         agent: info.agent || m.agent || "build",
++        model: modelKey(info.model) || (modelRef(m.model) ? m.model : null),
+         status: "idle",
+         detail: "",
+         unread: 0,
+@@ -1235,7 +1351,17 @@
+ 
+   async ls(m) {
+     const abs = path.resolve(expandHome(m.path || "~"))
+-    const reply = { t: "dir", path: tildify(abs), parent: tildify(path.dirname(abs)), entries: [], git: gitBranch(abs) }
++    const reply = { t: "dir", req: m.req, path: tildify(abs), parent: tildify(path.dirname(abs)), entries: [], git: gitBranch(abs), sessions: [] }
++    // opencode sessions that live in this folder, newest first (not sub-agent sessions)
++    try {
++      const list = (await api("GET", "/api/session", { query: { directory: abs, limit: 30, order: "desc" } }))?.data || []
++      reply.sessions = list
++        .filter((x) => !x.parentID && (!x.location?.directory || path.resolve(x.location.directory) === abs))
++        .slice(0, 15)
++        .map((x) => ({ id: x.id, title: x.title || x.id, when: ago(x.time?.updated || x.time?.created), open: !!tracked(x.id) }))
++    } catch (e) {
++      vlog(`Listing sessions for ${abs} failed: ${e.message}`)
++    }
+     try {
+       const ents = await fsp.readdir(abs, { withFileTypes: true })
+       reply.entries = ents
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "opencode-factorio",
+-  "version": "0.4.0",
++  "version": "0.4.1",
+   "description": "Use opencode from inside Factorio. opencode plugin (and optional standalone app) for the \"opencode HUD\" Factorio mod.",
+   "keywords": ["opencode", "opencode-plugin", "factorio"],
+   "type": "module",

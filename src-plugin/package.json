@@ -1,0 +1,13 @@
+{
+  "name": "opencode-factorio",
+  "version": "0.5.0",
+  "description": "Use opencode from inside Factorio. opencode plugin (and optional standalone app) for the \"opencode HUD\" Factorio mod.",
+  "keywords": ["opencode", "opencode-plugin", "factorio"],
+  "type": "module",
+  "main": "./plugin.mjs",
+  "exports": { ".": "./plugin.mjs", "./core": "./core.mjs" },
+  "bin": { "opencode-factorio": "./cli.mjs" },
+  "files": ["plugin.mjs", "core.mjs", "cli.mjs"],
+  "engines": { "node": ">=18" },
+  "license": "MIT"
+}

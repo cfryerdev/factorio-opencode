@@ -1,0 +1,45 @@
+---------------------------------------------------------------------------------------------------
+Version: 0.5.0
+Date: 2026-12-13
+  Features:
+    - Enter sends the message; Shift+Enter makes a new line.
+    - The chat, console tab and pinned console scroll to the bottom as messages arrive and when you come back to a session.
+---------------------------------------------------------------------------------------------------
+Version: 0.4.0
+Date: 2026-12-13
+  Features:
+    - Model picker: choose the model for each session from the chat panel, and when starting a session. Lists the models of the providers you have connected in opencode.
+    - Open existing sessions: the session dialog lists the opencode sessions in a folder, including ones started outside the game, and opens them with their history.
+  Changes:
+    - Chat panel closer to the design: full-width message box with Send beside it, agent and model pickers underneath, two-line session entries with the selected one highlighted, your messages right-aligned.
+    - Setup window uses the opencode 2.x plugin command: opencode plugin add opencode-factorio
+  Bugfixes:
+    - The same error is no longer listed twice in a row.
+    - Folder listings that arrive out of order no longer overwrite a newer one.
+---------------------------------------------------------------------------------------------------
+Version: 0.3.0
+Date: 2026-12-13
+  Features:
+    - The connection to opencode can now run as an opencode plugin (opencode plugin add opencode-factorio): no separate app to start, just keep opencode open while you play. The standalone app (npx opencode-factorio) still works.
+  Changes:
+    - Setup window now guides through: install opencode, add the plugin, add the launch option.
+---------------------------------------------------------------------------------------------------
+Version: 0.2.0
+Date: 2026-12-13
+  Features:
+    - Setup window: explains the one-time setup (install opencode, start the companion app, add the launch option) and checks each step live. Opens by itself when something is missing, including when opencode isn't installed. "Don't show again" is remembered across saves.
+    - The opencode button and Alt+O open the setup window instead of an empty panel until everything is connected.
+  Changes:
+    - The companion app is now published as "opencode-factorio" (run it with: npx opencode-factorio).
+---------------------------------------------------------------------------------------------------
+Version: 0.1.1
+Date: 2026-12-13
+  Bugfixes:
+    - Fixed a crash when opening the panel ("Expected Table or Flow or VerticalFlow or TabbedPane style type but was ScrollPane").
+---------------------------------------------------------------------------------------------------
+Version: 0.1.0
+Date: 2026-12-13
+  Features:
+    - First release: opencode button and status chip, notifications for permission requests and questions, chat panel with sessions, console tab and pinned console, new-session folder picker.
+    - Hotkeys: Alt+O toggle panel, Alt+Shift+Y allow, Alt+Shift+N deny. Shortcut-bar button.
+    - Sessions, folders, drafts and window layout live in the bridge app, so every save shows the same work.

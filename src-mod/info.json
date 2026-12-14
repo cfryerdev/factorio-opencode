@@ -1,0 +1,11 @@
+{
+  "name": "opencode-hud",
+  "version": "0.5.0",
+  "title": "opencode HUD",
+  "author": "cfryerdev",
+  "description": "Use opencode on your own projects without leaving Factorio: chat with sessions, approve commands, answer questions, watch the console and get notified when opencode needs you. Needs opencode with the opencode-factorio plugin on the same PC, and the --enable-lua-udp launch option. The mod shows you how on first launch.",
+  "factorio_version": "2.1",
+  "dependencies": [
+    "base >= 2.0"
+  ]
+}
